@@ -16,6 +16,7 @@ This application detects plagiarism between text documents using TF-IDF vectoriz
   - Rate limiting: 10 req/min, 100 req/hour
   - Request size limiting: 10MB max
   - Response headers with rate limit info
+- **Rate Limiting Algorithms**: Custom implementations of Token Bucket and Leaky Bucket
 - **Dockerized**: Complete containerized deployment
 
 ## 📁 Structure
@@ -32,6 +33,12 @@ plagiarism_app/
 ├── sample_data/
 │   ├── original.txt           # Sample original document
 │   └── submission.txt         # Sample submission
+├── Rate Limiting Algorithms/
+│   ├── token_bucket.py        # Token Bucket implementation
+│   ├── leaky_bucket.py        # Leaky Bucket implementation
+│   ├── rate_limiter_comparison.py  # Algorithm comparison
+│   ├── RATE_LIMITING_README.md     # Algorithms documentation
+│   └── RATE_LIMITING_SUMMARY.md    # Quick reference
 ├── docker-compose.yml         # Kong + Flask orchestration
 ├── Dockerfile                 # Flask containerization
 ├── configure-kong.sh          # Kong setup script (rate & size limits)
@@ -191,6 +198,68 @@ curl -I -X POST http://localhost:8000/api/plagiarism/check \
 - `RateLimit-Limit: 10`
 - `RateLimit-Remaining: 9`
 
+## 🔄 Rate Limiting Algorithms
+
+This project includes custom Python implementations of two popular rate limiting algorithms:
+
+### Token Bucket Algorithm
+Allows burst traffic while maintaining an average rate limit.
+
+```bash
+# Run demonstration
+python token_bucket.py
+```
+
+**Features:**
+- ✅ Allows bursts up to bucket capacity
+- ✅ Continuous token refill at fixed rate
+- ✅ Thread-safe for concurrent use
+- ✅ Good for bursty traffic patterns
+
+**Example:**
+```python
+from token_bucket import TokenBucket
+
+limiter = TokenBucket(capacity=10, refill_rate=2.0)
+if limiter.allow_request():
+    # Process request
+    pass
+```
+
+### Leaky Bucket Algorithm
+Processes requests at a constant rate, smoothing out traffic.
+
+```bash
+# Run demonstration
+python leaky_bucket.py
+```
+
+**Features:**
+- ✅ Constant, predictable output rate
+- ✅ Queue-based request handling
+- ✅ Thread-safe for concurrent use
+- ✅ Protects downstream services
+
+**Example:**
+```python
+from leaky_bucket import LeakyBucket
+
+limiter = LeakyBucket(capacity=5, leak_rate=2.0)
+if limiter.allow_request():
+    # Request queued
+    pass
+```
+
+### Compare Algorithms
+```bash
+# Run side-by-side comparison
+python rate_limiter_comparison.py
+```
+
+**See Also:**
+- [RATE_LIMITING_README.md](RATE_LIMITING_README.md) - Complete documentation
+- [RATE_LIMITING_SUMMARY.md](RATE_LIMITING_SUMMARY.md) - Quick reference
+
 ## ⚙️ Configuration
 
 ### Modify Rate Limits
@@ -325,11 +394,14 @@ First-time setup downloads ~500MB of Docker images. This may take 5-10 minutes d
 - **Gateway**: Kong API Gateway
 - **Database**: PostgreSQL (Kong)
 - **Containerization**: Docker, Docker Compose
+- **Rate Limiting**: Custom Token Bucket & Leaky Bucket algorithms
 
 ## 📖 Documentation
 
 - [KONG_QUICKSTART.md](KONG_QUICKSTART.md) - Step-by-step Kong setup guide
 - [KONG_SETUP.md](KONG_SETUP.md) - Detailed Kong configuration reference
+- [RATE_LIMITING_README.md](RATE_LIMITING_README.md) - Token Bucket & Leaky Bucket documentation
+- [RATE_LIMITING_SUMMARY.md](RATE_LIMITING_SUMMARY.md) - Rate limiting algorithms quick reference
 - [Flask Docs](https://flask.palletsprojects.com/)
 - [Kong Docs](https://docs.konghq.com/)
 - [Streamlit Docs](https://docs.streamlit.io/)
