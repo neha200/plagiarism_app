@@ -4,7 +4,7 @@ A machine learning-powered plagiarism detection system with Flask API, Streamlit
 
 ## 🎯 Overview
 
-This application detects plagiarism between text documents using TF-IDF vectorization and cosine similarity, then uses a trained ML model to predict plagiarism probability. 
+This application detects plagiarism between text documents using TF-IDF vectorization and cosine similarity, then uses a trained ML model to predict plagiarism probability. It includes Kong API Gateway integration for production-ready rate limiting and request size control.
 
 ## ✨ Features
 
@@ -18,7 +18,7 @@ This application detects plagiarism between text documents using TF-IDF vectoriz
   - Response headers with rate limit info
 - **Dockerized**: Complete containerized deployment
 
-## � Structure
+## 📁 Structure
 
 ```
 plagiarism_app/
@@ -30,13 +30,15 @@ plagiarism_app/
 ├── streamlit_app/
 │   └── app.py                 # Web UI
 ├── sample_data/
-│   ├── original.txt
-│   └── submission.txt
+│   ├── original.txt           # Sample original document
+│   └── submission.txt         # Sample submission
 ├── docker-compose.yml         # Kong + Flask orchestration
 ├── Dockerfile                 # Flask containerization
-├── configure-kong.sh          # Kong setup script
-├── requirements.txt
-└── README.md
+├── configure-kong.sh          # Kong setup script (rate & size limits)
+├── test-kong.sh               # Automated testing script
+├── KONG_QUICKSTART.md         # Detailed Kong setup guide
+├── requirements.txt           # Python dependencies
+└── README.md                  # This file
 ```
 
 ## 🚀 Quick Start
@@ -77,13 +79,14 @@ UI available at: `http://localhost:8501`
 ### Option 3: Production with Kong Gateway
 
 ```bash
-# Start all services
+# 1. Start all services (Kong, PostgreSQL, Flask API)
 docker-compose up -d
 
-# Wait for initialization (~30s)
-sleep 30
+# 2. Wait for services to be ready (~60 seconds for first time)
+# Check status with: docker-compose ps
+# All services should show "healthy" or "running"
 
-# Configure Kong
+# 3. Configure Kong (creates service, route, and enables plugins)
 chmod +x configure-kong.sh
 ./configure-kong.sh
 ```
@@ -96,6 +99,13 @@ curl -X POST http://localhost:8000/api/plagiarism/check \
   -F "original=@sample_data/original.txt" \
   -F "submission=@sample_data/submission.txt" \
   -v
+```
+
+**Run automated tests:**
+```bash
+# Comprehensive test suite for rate limiting and size limiting
+chmod +x test-kong.sh
+./test-kong.sh
 ```
 
 ## 📡 API Reference
@@ -123,21 +133,35 @@ Analyze plagiarism between two documents.
 
 ## 🧪 Testing Kong Features
 
-### Rate Limiting Test
+### Automated Testing Suite
 ```bash
-# Send 15 requests (exceeds 10/min limit)
-for i in {1..15}; do
+# Run comprehensive tests (recommended)
+./test-kong.sh
+```
+
+This script automatically tests:
+- ✅ Normal plagiarism check requests
+- ✅ Rate limit headers presence
+- ✅ Rate limiting enforcement (sends 12 requests to exceed 10/min limit)
+- ✅ Request size limiting (tests with 11MB file)
+- ✅ Kong configuration verification
+
+### Manual Rate Limiting Test
+```bash
+# Send 12 requests (exceeds 10/min limit)
+for i in {1..12}; do
   echo "Request $i"
   curl -X POST http://localhost:8000/api/plagiarism/check \
     -F "original=@sample_data/original.txt" \
     -F "submission=@sample_data/submission.txt" \
     -w "\nStatus: %{http_code}\n"
+  sleep 0.5
 done
 ```
 
-**Expected:** After 10 requests → `429 Too Many Requests`
+**Expected:** Requests 1-10 succeed (200), requests 11-12 fail with `429 Too Many Requests`
 
-### Request Size Limiting Test
+### Manual Request Size Limiting Test
 ```bash
 # Create 11MB file (exceeds 10MB limit)
 dd if=/dev/zero of=large.txt bs=1M count=11
@@ -145,7 +169,11 @@ dd if=/dev/zero of=large.txt bs=1M count=11
 # Try to upload
 curl -X POST http://localhost:8000/api/plagiarism/check \
   -F "original=@large.txt" \
-  -F "submission=@sample_data/submission.txt"
+  -F "submission=@sample_data/submission.txt" \
+  -w "\nStatus: %{http_code}\n"
+
+# Cleanup
+rm large.txt
 ```
 
 **Expected:** `413 Payload Too Large`
@@ -154,12 +182,14 @@ curl -X POST http://localhost:8000/api/plagiarism/check \
 ```bash
 curl -I -X POST http://localhost:8000/api/plagiarism/check \
   -F "original=@sample_data/original.txt" \
-  -F "submission=@sample_data/submission.txt"
+  -F "submission=@sample_data/submission.txt" | grep -i ratelimit
 ```
 
 **Headers:**
 - `X-RateLimit-Limit-Minute: 10`
 - `X-RateLimit-Remaining-Minute: 9`
+- `RateLimit-Limit: 10`
+- `RateLimit-Remaining: 9`
 
 ## ⚙️ Configuration
 
@@ -207,11 +237,13 @@ docker-compose down -v && docker-compose up -d
 
 | Service | Port | Purpose |
 |---------|------|---------|
-| Flask API | 5000 | Direct API (dev) |
+| Kong Proxy | 8000 | **API Gateway (use this in production)** |
+| Kong Admin | 8001 | Kong management API |
+| Flask API | 5001 | Direct API (development only) |
 | Streamlit | 8501 | Web UI |
-| Kong Proxy | 8000 | API Gateway (prod) |
-| Kong Admin | 8001 | Kong management |
 | PostgreSQL | 5432 | Kong database |
+
+**Note:** Flask API is exposed on port 5001 when using Docker to avoid conflicts with local development.
 
 ## 🛠️ Kong Admin API
 
@@ -231,23 +263,60 @@ curl -X PATCH http://localhost:8001/plugins/$PLUGIN_ID \
   --data "config.minute=20"
 ```
 
-## � Troubleshooting
+## 🔧 Troubleshooting
 
-**Port 5000 in use:**
+**Services not starting:**
 ```bash
-lsof -i :5000
+# Check service status
+docker-compose ps
+
+# View logs
+docker-compose logs kong-gateway
+docker-compose logs flask-api
+
+# Restart all services
+docker-compose restart
+```
+
+**Port conflicts:**
+```bash
+# Check if ports are in use
+lsof -i :5000  # Flask
+lsof -i :8000  # Kong Proxy
+lsof -i :8001  # Kong Admin
+
+# Kill processes if needed
 kill -9 <PID>
 ```
 
 **Kong not responding:**
 ```bash
+# Check Kong health
 curl http://localhost:8001/status
+
+# View Kong logs
 docker logs kong-gateway
+
+# Restart Kong
 docker-compose restart kong
 ```
 
+**Reset everything:**
+```bash
+# Stop and remove all containers and volumes
+docker-compose down -v
+
+# Start fresh
+docker-compose up -d
+sleep 60
+./configure-kong.sh
+```
+
 **Empty vocabulary error:**
-Ensure text files contain actual content (not empty).
+Ensure text files contain actual content (not empty files).
+
+**Images downloading slowly:**
+First-time setup downloads ~500MB of Docker images. This may take 5-10 minutes depending on your internet connection.
 
 ## 📚 Tech Stack
 
@@ -257,12 +326,46 @@ Ensure text files contain actual content (not empty).
 - **Database**: PostgreSQL (Kong)
 - **Containerization**: Docker, Docker Compose
 
-## � Documentation
+## 📖 Documentation
 
-- [KONG_SETUP.md](KONG_SETUP.md) - Detailed Kong configuration
+- [KONG_QUICKSTART.md](KONG_QUICKSTART.md) - Step-by-step Kong setup guide
+- [KONG_SETUP.md](KONG_SETUP.md) - Detailed Kong configuration reference
 - [Flask Docs](https://flask.palletsprojects.com/)
 - [Kong Docs](https://docs.konghq.com/)
 - [Streamlit Docs](https://docs.streamlit.io/)
+
+## 🎯 Kong Configuration Summary
+
+The `configure-kong.sh` script automatically sets up:
+
+1. **Service**: `plagiarism-api` → Points to Flask API at `http://flask-api:5000`
+2. **Route**: `/api/plagiarism` → Accessible at `http://localhost:8000/api/plagiarism`
+3. **Rate Limiting Plugin**:
+   - 10 requests per minute
+   - 100 requests per hour
+   - Policy: local (in-memory)
+4. **Request Size Limiting Plugin**:
+   - Maximum payload: 10MB
+   - Applies to total request size including files
+
+### Customizing Limits
+
+Edit `configure-kong.sh` and modify these values:
+
+```bash
+# Rate limiting (line ~42)
+--data "config.minute=10" \      # Change to desired req/min
+--data "config.hour=100"         # Change to desired req/hour
+
+# Request size limiting (line ~51)
+--data "config.allowed_payload_size=10"  # Change to desired MB
+```
+
+Then reconfigure:
+```bash
+docker-compose restart kong
+./configure-kong.sh
+```
 
 ## 👤 Author
 
